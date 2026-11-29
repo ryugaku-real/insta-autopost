@@ -8,6 +8,7 @@ import { aidRules } from './src/data/aidRules';
 import { stateJa } from './src/data/states';
 import { detectLang, getLang, Lang, setLang, stateEn, tr } from './src/i18n';
 import { engText } from './src/engText';
+import { engInfo } from './src/engInfo';
 import { dt, engData, noteEn, sectionTitleEn } from './src/engData';
 import { CHEER_AID_NOTE, limitHeader, sportLimits } from './src/data/athleticLimits';
 
@@ -29,6 +30,8 @@ export default function App() {
   const [level, setLevel] = useState<'ALL' | '4year' | '2year'>('ALL');
   const [scholarshipOnly, setScholarshipOnly] = useState(false);
   const [dormOnly, setDormOnly] = useState(false);
+  const [detOnly, setDetOnly] = useState(false);
+  const [detMax, setDetMax] = useState<number | null>(null);
   const [selected, setSelected] = useState<School | null>(null);
   const [stateSel, setStateSel] = useState<string[]>([]);
   const [confSel, setConfSel] = useState<string[]>([]);
@@ -103,13 +106,15 @@ export default function App() {
       (sportSel.length === 0 || sportSel.every((n) => sc.sports.some((x) => x.name === n))) &&
       (!scholarshipOnly || sc.athleticScholarship) &&
       (!dormOnly || sc.dorm === true) &&
+      (!detOnly || engInfo(sc).detOk === true) &&
+      (detMax == null || (engInfo(sc).det != null && engInfo(sc).det! <= detMax)) &&
       (!q || [sc.name, sc.nameJa ?? '', sc.state, sc.city, ...sc.sports.flatMap((x) => [x.name, x.nameJa])]
         .some((t) => t.toLowerCase().includes(q)) ||
         [`${sc.association}${sc.division}`, sc.division, sc.association].some((t) => t.toLowerCase().replace(/[\s_-]+/g, '').includes(nq))));
     if (sortKey === 'cost') list.sort((a, b) => (a.tuitionOutOfState ?? Infinity) - (b.tuitionOutOfState ?? Infinity));
     else if (sortKey === 'pct') list.sort((a, b) => (b.athleticScholarshipPct ?? -1) - (a.athleticScholarshipPct ?? -1));
     return list;
-  }, [schools, query, divisions, level, scholarshipOnly, dormOnly, stateSel, confSel, sportSel, maxCost, favOnly, favs, sortKey]);
+  }, [schools, query, divisions, level, scholarshipOnly, dormOnly, detOnly, detMax, stateSel, confSel, sportSel, maxCost, favOnly, favs, sortKey]);
 
   if (showPlan) return <PlanScreen premium={premium} onSet={setPremiumSaved} onBack={() => setShowPlan(false)} />;
   if (showCmp) return <Compare showCheer={cheerSelected} list={schools.filter((x) => cmp.includes(x.id))} onBack={() => setShowCmp(false)} onRemove={toggleCmp} />;
@@ -137,6 +142,9 @@ export default function App() {
         <Chip label={tr('短大', 'Junior college')} on={level === '2year'} onPress={() => setLevel(level === '2year' ? 'ALL' : '2year')} />
         <Chip label={tr('アスリート奨学金あり', 'Athletic scholarships')} on={scholarshipOnly} onPress={() => setScholarshipOnly(!scholarshipOnly)} />
         <Chip label={tr('🏠 寮あり', '🏠 Dorms available')} on={dormOnly} onPress={() => setDormOnly(!dormOnly)} />
+        <Chip label={tr('🗣 DET(Duolingo)で出願可', '🗣 Accepts Duolingo (DET)')} on={detOnly} onPress={() => { if (!premium) { setLockHint(tr('英語テストでの絞り込みはProプランです。', 'Filtering by English test is a Pro feature.')); return; } setDetOnly(!detOnly); }} />
+        {[95, 105, 115].map((c) => (
+          <Chip key={c} label={tr(`DET最低 ${c}以下`, `DET min ≤ ${c}`)} on={detMax === c} onPress={() => { if (!premium) { setLockHint(tr('英語テストでの絞り込みはProプランです。', 'Filtering by English test is a Pro feature.')); return; } setDetMax(detMax === c ? null : c); }} />))}
       </View>
       <View style={st.row}>
         <Chip label={tr('★お気に入り', '★ Favorites')} on={favOnly} onPress={() => setFavOnly(!favOnly)} />
@@ -208,21 +216,35 @@ const dormLine = (sc: School) => {
   return `🏠 ${room}${both}`;
 };
 
-/** compact English-score summary for list cards, pulled from the researched englishReq text (first TOEFL / IELTS / Duolingo figure mentioned) */
+/** compact English-score summary for list cards, built from the researched englishReq text (see src/engInfo.ts) */
 const engShort = (sc: School): string => {
-  const t = sc.englishReq ?? '';
-  if (!t) return tr('未調査', 'not researched');
+  if (!sc.englishReq) return tr('未調査', 'not researched');
+  const e = engInfo(sc);
   const parts: string[] = [];
-  const toefl = t.match(/TOEFL\s*(?:iBT)?\s*(?:新(?:スケール|形式)\s*)?([\d.]{1,4})/);
-  const ieltsM = t.match(/IELTS\s*([\d.]{1,3})/);
-  const det = t.match(/(?:Duolingo|DET)\s*(\d{2,3})/);
-  if (toefl && /\d/.test(toefl[1])) parts.push(`TOEFL ${/新/.test(toefl[0]) ? tr('新', 'new ') : ''}${toefl[1].replace(/\.$/, '')}`);
-  if (ieltsM && /\d/.test(ieltsM[1])) parts.push(`IELTS ${ieltsM[1].replace(/\.$/, '')}`);
-  if (det) parts.push(`DET ${det[1]}`);
-  if (parts.length) return parts.join(' / ') + (/任意|必須ではない|推奨/.test(t) ? tr('(提出は任意・目安)', ' (optional, guide)') : /要確認/.test(t) ? tr('(一部要確認)', ' (verify)') : '');
-  if (/最低点の設定なし|最低点なし/.test(t)) return tr('最低点の設定なし', 'no minimum score');
+  if (e.toefl) parts.push(`TOEFL ${e.toeflNew ? tr('新', 'new ') : ''}${e.toefl}`);
+  if (e.ielts) parts.push(`IELTS ${e.ielts}`);
+  if (e.det) parts.push(`DET ${e.det}`);
+  else if (e.detOk === true) parts.push(tr('DET可', 'DET OK'));
+  else if (e.detOk === false) parts.push(tr('DET不可', 'no DET'));
+  if (parts.length) return parts.join(' / ') + (e.esl ? tr(' ・ ESL経由あり', ' ・ ESL route') : '') + (e.optional ? tr('(提出は任意・目安)', ' (optional, guide)') : '');
+  if (e.noMinimum) return tr('最低点の設定なし', 'no minimum score');
   return tr('公式情報なし・要確認', 'not found — verify');
 };
+
+/** detail-screen breakdown: ESL-waiver (direct admission) scores, Duolingo status, ESL / pathway route */
+function EngBreakdown({ sc }: { sc: School }) {
+  const e = engInfo(sc);
+  if (!sc.englishReq || e.unknown) return null;
+  const scores = [e.toefl && `TOEFL ${e.toeflNew ? tr('新', 'new ') : ''}${e.toefl}`, e.ielts && `IELTS ${e.ielts}`, e.det && `DET ${e.det}`].filter(Boolean).join(' / ');
+  const detLine = e.det ? tr(`可(最低 ${e.det}点)`, `Accepted (min ${e.det})`) : e.detOk === true ? tr('可(最低点は要確認)', 'Accepted (minimum: check school)') : e.detOk === false ? tr('不可', 'Not accepted') : tr('記載なし(要確認)', 'Not mentioned (verify)');
+  return (
+    <View style={{ marginBottom: 6 }}>
+      <Text style={st.meta}>{tr('✅ ESL免除(直接入学)の目安', '✅ ESL-exempt / direct-admission guide')}: {scores || (e.noMinimum ? tr('最低点の設定なし', 'no minimum score') : tr('数値は要確認', 'verify with school'))}</Text>
+      <Text style={st.meta}>{tr('🗣 DET(Duolingo)', '🗣 DET (Duolingo)')}: {detLine}</Text>
+      <Text style={st.meta}>{tr('📘 ESL・英語プログラム経由', '📘 ESL / English-program route')}: {e.esl ? (getLang() === 'ja' ? e.eslClauses.join(' ／ ') : tr('', 'Mentioned in the note below (conditional admission, ESL study or waiver).')) : tr('記載なし(要確認)', 'Not mentioned (verify)')}</Text>
+    </View>
+  );
+}
 
 const host = (u: string) => u.replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
 const google = (q: string) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
@@ -310,6 +332,7 @@ function Detail({ school: sc, onBack, fav, onFav, showCheer, premium, onPlan }: 
         <Text style={st.name}>{tr('英語スコアの目安(留学生の出願)', 'English test scores (international applicants)')}</Text>
         {premium ? (
           <>
+            <EngBreakdown sc={sc} />
             <Text style={st.meta}>{sc.englishReq ? engText(sc.englishReq) : tr('この学校は未調査です(順次追加中)。', 'Not researched yet (being added gradually).')}</Text>
             {!!sc.englishReq && <Text style={st.linkDesc}>{tr('確認日', 'Checked')}: {sc.englishCheckedAt ?? tr('不明', 'unknown')} ・ {tr('年度や学部で変わるため、出願前に公式サイトで確認してください。', 'Requirements vary by year and program; confirm on the official site before applying.')}</Text>}
           </>
