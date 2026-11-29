@@ -200,7 +200,7 @@ export default function App() {
           <Text style={st.meta}>{tr('州外学費', 'Out-of-state')} {item.tuitionOutOfState != null ? `$${item.tuitionOutOfState.toLocaleString()}` : '—'}{tr('/年', '/yr')} ・ {tr('アスリート奨学金', 'Athletic aid')} {item.athleticScholarshipPct == null ? '—' : tr(`最大${item.athleticScholarshipPct}%`, `up to ${item.athleticScholarshipPct}%`)}</Text>
           <Pressable onPress={() => toggleCmp(item.id)}><Text style={st.link}>{cmp.includes(item.id) ? tr('✓ 比較に追加済み(タップで外す)', '✓ Added to compare (tap to remove)') : cmp.length >= cmpLimit ? tr(`比較は${cmpLimit}校まで`, `Compare limit: ${cmpLimit}`) : tr('＋ 比較に追加', '+ Add to compare')}</Text></Pressable>
           <Text style={st.meta}>{dormLine(item)}</Text>
-          <Text style={st.meta}>🗣 {tr('英語', 'English')}: {premium ? engShort(item) : tr('🔒 Proプランで表示', '🔒 Pro plan')}</Text>
+          <Text style={st.meta}>🗣 {tr('ESL免除点', 'ESL-exempt score')}: {premium ? engShort(item) : tr('🔒 Proプランで表示', '🔒 Pro plan')}</Text>
           <Text style={st.meta}>{item.sports.length ? item.sports.map((x) => spName(x.name, x.nameJa)).join(tr('・', ', ')) : tr('競技情報: 準備中', 'Sports: coming soon')}</Text>
         </Pressable>)} />
     </View>
